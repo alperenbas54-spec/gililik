@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Siber Koordinat Simülasyonu v19.4</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&family=Outfit:wght@300;600;900&display=swap');
+        
+        :root {
+            --primary: #6366f1;
+            --bg: #020617;
+            --accent: #ec4899;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: #e2e8f0;
+            font-family: 'Outfit', sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .mono { font-family: 'Fira Code', monospace; }
+        .glass { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.05); }
+        
+        .nav-link { transition: all 0.3s ease; border-bottom: 2px solid transparent; padding-bottom: 4px; opacity: 0.6; }
+        .nav-link.active { color: var(--primary); border-bottom: 2px solid var(--primary); opacity: 1; }
+
+        /* Radar Animasyonları */
+        .radar-screen {
+            background-image: 
+                radial-gradient(circle, rgba(99, 102, 241, 0.15) 1px, transparent 1px),
+                linear-gradient(rgba(99, 102, 241, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(99, 102, 241, 0.05) 1px, transparent 1px);
+            background-size: 100px 100px, 20px 20px, 20px 20px;
+            background-position: center;
+            position: relative;
+            overflow: hidden;
+            border: 2px solid rgba(99, 102, 241, 0.2);
+            background-color: #020617;
+        }
+
+        .radar-sweep {
+            position: absolute;
+            width: 200%;
+            height: 200%;
+            top: -50%;
+            left: -50%;
+            background: conic-gradient(from 0deg, transparent 0%, rgba(99, 102, 241, 0.3) 10%, transparent 20%);
+            animation: sweep 4s linear infinite;
+            pointer-events: none;
+        }
+
+        @keyframes sweep { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        .target-blip {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            background: var(--accent);
+            border-radius: 50%;
+            box-shadow: 0 0 20px var(--accent);
+            transform: translate(-50%, -50%);
+            animation: blink 0.8s ease-in-out infinite;
+            z-index: 50;
+        }
+
+        @keyframes blink { 0%, 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 50% { opacity: 0.3; transform: translate(-50%, -50%) scale(1.5); } }
+
+        .terminal-text { font-size: 10px; line-height: 1.4; color: #10b981; }
+
+        /* Kart Stilleri */
+        .card-container { perspective: 1000px; height: 160px; position: relative; }
+        .card-inner { 
+            position: absolute; 
+            width: 100%; 
+            height: 100%; 
+            transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1); 
+            transform-style: preserve-3d; 
+            cursor: pointer; 
+        }
+        .card-inner.flipped { transform: rotateY(180deg); }
+        
+        .card-front, .card-back { 
+            position: absolute; 
+            width: 100%; 
+            height: 100%; 
+            backface-visibility: hidden; 
+            border-radius: 1.5rem; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            padding: 1.5rem; 
+            text-align: center;
+            overflow: hidden;
+        }
+
+        .card-back { 
+            background: #1e1b4b; 
+            transform: rotateY(180deg); 
+            border: 2px solid var(--primary); 
+            z-index: 2;
+        }
+
+        .op-mode-card { transition: all 0.3s; cursor: pointer; border: 1px solid rgba(255,255,255,0.05); position: relative; }
+        .op-mode-card:hover:not(.locked) { border-color: var(--accent); transform: translateY(-3px); background: rgba(236, 72, 153, 0.05); }
+        .op-mode-card.locked { opacity: 0.6; cursor: not-allowed; filter: grayscale(0.8); }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 10px; }
+
+        .difficulty-btn { transition: all 0.2s; border: 1px solid rgba(255,255,255,0.1); color: #94a3b8; }
+        .difficulty-btn.active { background: var(--accent); color: white; border-color: var(--accent); box-shadow: 0 0 15px rgba(236, 72, 153, 0.4); }
+
+        .modal-overlay { background: rgba(0,0,0,0.9); backdrop-filter: blur(8px); }
+    </style>
+</head>
+<body>
+
+    <!-- GİRİŞ EKRANI -->
+    <div id="layer-login" class="fixed inset-0 z-[2000] bg-[#020617] flex items-center justify-center transition-all duration-500">
+        <div class="glass p-12 rounded-[3rem] w-full max-w-md text-center border border-white/5 shadow-2xl">
+            <i class="fas fa-satellite text-6xl text-indigo-500 mb-6"></i>
+            <h1 class="text-3xl font-black text-white italic mb-2 tracking-tighter">SIMÜLASYON MERKEZİ</h1>
+            <p class="text-[10px] text-slate-500 uppercase tracking-[0.3em] mb-10 italic">Koordinat Ağı v19.4</p>
+            <input type="text" id="input-username" placeholder="OPERATÖR KODU..." class="w-full bg-slate-900 border border-slate-800 p-4 rounded-2xl text-center font-black text-white mb-4 outline-none focus:border-indigo-500 uppercase tracking-widest">
+            <button onclick="actions.login()" class="w-full py-4 bg-indigo-600 rounded-2xl font-black text-white hover:bg-indigo-500 uppercase transition-all shadow-lg shadow-indigo-900/20">Sisteme Bağlan</button>
+        </div>
+    </div>
+
+    <!-- SINAV MODALI -->
+    <div id="test-modal" class="fixed inset-0 z-[2500] modal-overlay hidden flex items-center justify-center p-6">
+        <div class="glass p-10 rounded-[3rem] w-full max-w-lg border border-cyan-500/30 text-center">
+            <div class="w-16 h-16 bg-cyan-600/20 rounded-2xl mx-auto mb-6 flex items-center justify-center text-2xl text-cyan-500"><i class="fas fa-file-signature"></i></div>
+            <h2 id="modal-test-title" class="text-xl font-black text-white italic uppercase mb-2">SERTİFİKA SINAVI</h2>
+            <p id="modal-test-question" class="text-xs text-slate-400 font-bold uppercase mb-8">---</p>
+            <div id="modal-options" class="space-y-3 mb-8"></div>
+            <button onclick="actions.closeTestModal()" class="text-[10px] font-black text-slate-500 hover:text-white uppercase tracking-widest">İptal Et</button>
+        </div>
+    </div>
+
+    <!-- ANA ARAYÜZ -->
+    <div id="main-app" class="h-screen opacity-0 transition-opacity duration-1000 flex flex-col p-4">
+        
+        <!-- HEADER -->
+        <header class="max-w-7xl w-full mx-auto mb-4">
+            <div class="glass p-4 rounded-[2rem] flex items-center justify-between px-8 border border-white/5">
+                <div class="flex items-center gap-4">
+                    <div id="user-avatar" class="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center font-black text-white text-xl">?</div>
+                    <div>
+                        <div id="user-name" class="text-sm font-black text-white uppercase italic tracking-tight">---</div>
+                        <div id="user-rank" class="text-[9px] text-indigo-400 font-bold uppercase tracking-widest">Saha Uzmanı</div>
+                    </div>
+                </div>
+
+                <nav class="flex gap-6">
+                    <button onclick="actions.changeTab('prof')" id="nav-prof" class="nav-link active text-[10px] font-black uppercase">Profil</button>
+                    <button onclick="actions.changeTab('edu')" id="nav-edu" class="nav-link text-[10px] font-black uppercase">Akademi</button>
+                    <button onclick="actions.changeTab('test')" id="nav-test" class="nav-link text-[10px] font-black uppercase text-cyan-400">Sertifikalar</button>
+                    <button onclick="actions.changeTab('op')" id="nav-op" class="nav-link text-[10px] font-black uppercase text-pink-500"><i class="fas fa-microchip mr-1"></i> Simülasyon</button>
+                    <button onclick="actions.changeTab('shop')" id="nav-shop" class="nav-link text-[10px] font-black uppercase text-yellow-500">Market</button>
+                </nav>
+
+                <div class="flex gap-4 text-white">
+                    <div class="bg-slate-950 px-4 py-2 rounded-xl border border-white/5 flex items-center gap-2">
+                        <i class="fas fa-coins text-yellow-500"></i>
+                        <span id="user-balance" class="mono text-xs font-bold">0</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- CONTENT -->
+        <main class="max-w-7xl w-full mx-auto flex-1 overflow-hidden">
+            
+            <!-- PROFİL -->
+            <div id="view-prof" class="view h-full">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 h-full">
+                    <div class="glass p-8 rounded-[3rem] text-center flex flex-col justify-center border border-white/5">
+                        <div class="w-24 h-24 bg-indigo-600 rounded-3xl mx-auto mb-6 flex items-center justify-center text-3xl text-white"><i class="fas fa-user-shield"></i></div>
+                        <h3 id="prof-name" class="text-2xl font-black text-white italic mb-10">---</h3>
+                        <div class="space-y-4 text-left">
+                            <div class="flex justify-between text-xs"><span>Çözülen Bilgiler:</span><span id="stat-edu" class="font-bold">0</span></div>
+                            <div class="flex justify-between text-xs"><span>Sertifikalar:</span><span id="stat-test" class="font-bold">0</span></div>
+                            <div class="flex justify-between text-xs text-pink-500"><span>Operasyon Kaydı:</span><span id="stat-op" class="font-bold">0</span></div>
+                        </div>
+                    </div>
+                    <div class="md:col-span-2 glass p-8 rounded-[3rem] flex flex-col border border-white/5">
+                        <h4 class="text-sm font-black text-white uppercase italic mb-6">Operatör Envanteri</h4>
+                        <div id="gem-grid" class="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3 overflow-y-auto pr-2"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AKADEMİ -->
+            <div id="view-edu" class="view hidden h-full overflow-y-auto pb-20">
+                <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 p-2" id="edu-grid"></div>
+            </div>
+
+            <!-- SINAVLAR -->
+            <div id="view-test" class="view hidden h-full overflow-y-auto pb-20">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 p-2" id="test-grid"></div>
+            </div>
+
+            <!-- SİMÜLASYON -->
+            <div id="view-op" class="view hidden h-full flex flex-col">
+                <!-- Seçim Alanı -->
+                <div id="op-selection" class="flex-1 flex flex-col">
+                    <div class="glass p-5 rounded-[2rem] border-indigo-500/20 border mb-6 flex items-center gap-6">
+                        <div class="w-12 h-12 bg-indigo-600/20 rounded-2xl flex items-center justify-center text-indigo-400 text-xl shrink-0"><i class="fas fa-info-circle"></i></div>
+                        <div class="text-[10px] leading-relaxed">
+                            <span class="text-white font-black uppercase block mb-1 tracking-widest">Simülasyon Protokolü</span>
+                            <p class="text-slate-400 font-bold uppercase italic">Katman seçin, zorluk belirleyin ve radar üzerinden koordinat tespiti yapın.</p>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 overflow-y-auto p-2" id="op-mode-grid"></div>
+                </div>
+
+                <!-- Briefing Alanı -->
+                <div id="op-briefing" class="hidden flex-1 flex items-center justify-center">
+                    <div class="glass p-10 rounded-[3.5rem] max-w-2xl w-full border-pink-500/20 border text-center shadow-2xl">
+                        <div id="brief-icon" class="w-16 h-16 bg-pink-600/20 rounded-2xl mx-auto mb-4 flex items-center justify-center text-2xl text-pink-500"></div>
+                        <h2 id="brief-title" class="text-2xl font-black text-white italic uppercase mb-1">---</h2>
+                        <p id="brief-desc" class="text-[10px] text-slate-400 font-bold uppercase mb-6">---</p>
+                        
+                        <div class="mb-8">
+                            <label class="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-3 italic">Sinyal Yoğunluğu</label>
+                            <div class="flex gap-2 justify-center">
+                                <button onclick="actions.setDifficulty(1)" id="diff-1" class="difficulty-btn flex-1 py-3 rounded-xl text-[9px] font-black uppercase active">Düşük</button>
+                                <button onclick="actions.setDifficulty(2)" id="diff-2" class="difficulty-btn flex-1 py-3 rounded-xl text-[9px] font-black uppercase">Orta</button>
+                                <button onclick="actions.setDifficulty(3)" id="diff-3" class="difficulty-btn flex-1 py-3 rounded-xl text-[9px] font-black uppercase">Yüksek</button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4 mb-8 text-left">
+                            <div class="bg-black/40 p-4 rounded-2xl border border-white/5 text-center">
+                                <div class="text-[8px] text-slate-500 font-black uppercase mb-1 italic">Menzil Limiti</div>
+                                <div id="brief-rule" class="text-[10px] font-black text-indigo-400 italic">---</div>
+                            </div>
+                            <div class="bg-black/40 p-4 rounded-2xl border border-white/5 text-center">
+                                <div class="text-[8px] text-slate-500 font-black uppercase mb-1 italic">Kredi Ödülü</div>
+                                <div id="brief-reward" class="text-[10px] font-black text-yellow-500 italic">---</div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-4">
+                            <button onclick="actions.startOp()" class="w-full py-5 bg-pink-600 rounded-2xl font-black text-white hover:bg-pink-500 transition-all uppercase tracking-widest">Sinyali Kilitle</button>
+                            <button onclick="actions.cancelOp()" class="text-[9px] font-black text-slate-500 hover:text-white uppercase">Geri Dön</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Aktif Operasyon Alanı -->
+                <div id="op-active" class="hidden flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-2 radar-screen rounded-[3rem] flex items-center justify-center relative">
+                        <div class="radar-sweep"></div>
+                        <div id="target-blip" class="target-blip hidden"></div>
+                        
+                        <div class="absolute top-8 left-8 text-[10px] mono text-indigo-400 font-bold bg-black/40 p-3 rounded-xl">
+                            ALAN: <span id="active-mod-name">---</span><br>
+                            MOD: <span id="active-mod-diff">---</span>
+                        </div>
+
+                        <div id="op-scan-overlay" class="text-center z-10 bg-black/60 p-10 rounded-[2rem] border border-white/5">
+                            <i class="fas fa-crosshairs text-5xl text-pink-500 mb-4 animate-pulse"></i>
+                            <p id="op-status-text" class="text-[10px] font-black text-white uppercase tracking-[0.4em]">Sinyal Araması Bekleniyor...</p>
+                            <button onclick="actions.findTargetInMode()" id="btn-scan" class="mt-6 px-10 py-4 bg-pink-600 rounded-2xl font-black text-[10px] uppercase text-white hover:bg-pink-500 transition-all">Taramayı Başlat</button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-4">
+                        <div class="glass p-6 rounded-[2.5rem] flex-1 flex flex-col">
+                            <h4 class="text-xs font-black text-white italic uppercase mb-6 tracking-widest">Saha Terminali</h4>
+                            <div id="op-terminal" class="bg-black/50 p-4 rounded-2xl flex-1 mb-6 overflow-y-auto mono terminal-text italic min-h-[150px]">
+                                > SİSTEM ÇALIŞIYOR...
+                            </div>
+                            <div class="space-y-4">
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div class="space-y-1">
+                                        <label class="text-[8px] font-black text-slate-500 uppercase ml-2 italic">Apsis (X)</label>
+                                        <input type="number" id="op-x" placeholder="0" class="w-full bg-slate-900 border border-slate-800 p-4 rounded-xl text-center font-black text-white focus:border-pink-500 outline-none">
+                                    </div>
+                                    <div class="space-y-1">
+                                        <label class="text-[8px] font-black text-slate-500 uppercase ml-2 italic">Ordinat (Y)</label>
+                                        <input type="number" id="op-y" placeholder="0" class="w-full bg-slate-900 border border-slate-800 p-4 rounded-xl text-center font-black text-white focus:border-pink-500 outline-none">
+                                    </div>
+                                </div>
+                                <button id="btn-fire" disabled onclick="actions.fire()" class="w-full py-4 bg-slate-800 rounded-2xl font-black text-white uppercase transition-all opacity-50 cursor-not-allowed">HEDEFE VUR</button>
+                            </div>
+                        </div>
+                        <div class="glass p-5 rounded-[2rem] flex justify-between items-center bg-indigo-600/10 border-indigo-500/20 border">
+                             <div>
+                                <div class="text-[8px] font-black text-slate-500 uppercase italic">Operasyon Ödülü</div>
+                                <div class="text-lg font-black text-white italic" id="op-reward-display">0 🪙</div>
+                            </div>
+                            <button onclick="actions.cancelOp()" class="bg-slate-900 px-4 py-2 rounded-xl text-[8px] font-black text-slate-500 hover:text-white uppercase italic">İptal</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MARKET -->
+            <div id="view-shop" class="view hidden h-full overflow-y-auto pb-20">
+                <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 p-2" id="shop-grid"></div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- TOAST -->
+    <div id="toast" class="fixed bottom-10 right-10 z-[3000] translate-y-20 opacity-0 transition-all pointer-events-none">
+        <div class="glass p-4 rounded-2xl border-indigo-500 border flex items-center gap-4 shadow-2xl">
+            <div id="toast-icon" class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white italic font-black shadow-lg">!</div>
+            <div>
+                <div id="toast-title" class="text-xs font-black text-white uppercase italic">SİSTEM</div>
+                <div id="toast-msg" class="text-[10px] text-slate-400 uppercase font-bold tracking-tight">---</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const state = {
+            user: { 
+                name: '', 
+                balance: 1000, 
+                edu: [], 
+                tests: 0, 
+                ops: 0, 
+                inventory: [], 
+                completedModes: [] 
+            },
+            activeTab: 'prof',
+            currentTarget: null,
+            activeMode: null,
+            difficulty: 1,
+            activeTest: null
+        };
+
+        const ACADEMY_DATA = [
+            { t: "X Eksenine Giriş", c: "Apsis yatay eksendir (X). Koordinat düzleminde sağa veya sola hareketi belirler." },
+            { t: "Y Eksenine Giriş", c: "Ordinat dikey eksendir (Y). Koordinat düzleminde yukarı veya aşağı hareketi belirler." },
+            { t: "Orijin: Merkez", c: "Merkez (0,0) noktasıdır. Tüm hesaplamaların başlangıç referansıdır." },
+            { t: "X Pozitif Bölge", c: "Orijinin sağ tarafı X değerleri için her zaman pozitiftir (+)." },
+            { t: "X Negatif Bölge", c: "Orijinin sol tarafı X değerleri için her zaman negatiftir (-)." },
+            { t: "Y Pozitif Bölge", c: "Orijinin yukarısı Y değerleri için her zaman pozitiftir (+)." },
+            { t: "Y Negatif Bölge", c: "Orijinin aşağısı Y değerleri için her zaman negatiftir (-)." },
+            { t: "1. Bölge (+,+)", c: "Hem X hem Y değerlerinin pozitif olduğu sağ üst bölgedir." },
+            { t: "2. Bölge (-,+)", c: "X'in negatif, Y'nın pozitif olduğu sol üst bölgedir." },
+            { t: "3. Bölge (-,-)", c: "Hem X hem Y değerlerinin negatif olduğu sol alt bölgedir." },
+            { t: "4. Bölge (+,-)", c: "X'in pozitif, Y'nın negatif olduğu sağ alt bölgedir." },
+            { t: "X Ekseninde Sabit", c: "X ekseni üzerindeki bir noktada Y değeri her zaman sıfırdır." },
+            { t: "Y Ekseninde Sabit", c: "Y ekseni üzerindeki bir noktada X değeri her zaman sıfırdır." },
+            { t: "Dik Kesişme", c: "Apsis ve Ordinat eksenleri birbirini 90 derecelik dik açıyla keser." },
+            { t: "Sıralı İkili", c: "Noktalar her zaman (X, Y) sırasıyla yazılır; sıra asla değişmez." }
+        ].map((item, i) => ({ id: i + 1, title: item.t, content: item.c }));
+
+        const TEST_DATA = [
+            { id: 1, title: "Apsis Uzmanlığı", desc: "X ekseni temel hareketleri.", reward: 500, level: "Başlangıç", q: "Apsis ekseni üzerinde hareket ederken hangi değer değişmez?", a: ["X Değeri", "Y Değeri", "Orijin Uzaklığı"], correct: 1 },
+            { id: 2, title: "Ordinat Denetimi", desc: "Y ekseni dikey analiz.", reward: 750, level: "Başlangıç", q: "Y ekseninin diğer adı nedir?", a: ["Apsis", "Orijin", "Ordinat"], correct: 2 },
+            { id: 3, title: "Bölge Tanımlama", desc: "Bölgeleri ayırt etme testi.", reward: 1000, level: "Orta", q: "(-, +) işaretli bir nokta kaçıncı bölgededir?", a: ["1. Bölge", "2. Bölge", "4. Bölge"], correct: 1 },
+            { id: 4, title: "Orijin Bağlantısı", desc: "Merkez ve hassas vuruşlar.", reward: 1250, level: "Orta", q: "(0, 0) noktasının teknik adı nedir?", a: ["Orijin", "Apsis", "Bölge"], correct: 0 }
+        ];
+
+        const MODES = [
+            { id: 1, t: "Sızma Harekatı", d: "Temel koordinat eğitimi.", range: 20, baseReward: 200, icon: "ghost", rule: "0 ile 20 arası" },
+            { id: 2, t: "Bölge Analizi", d: "Genişletilmiş tarama alanı.", range: 50, baseReward: 500, icon: "search-location", rule: "0 ile 50 arası" },
+            { id: 3, t: "Derin Siber Savunma", d: "Negatif düzlem dahil.", range: 100, baseReward: 1200, icon: "shield-virus", rule: "-100 ile 100 arası" }
+        ];
+
+        const SHOP_ITEMS = [
+            { name: "Gelişmiş Radar", price: 500, icon: "satellite" },
+            { name: "Sinyal Güçlendirici", price: 1200, icon: "wifi" },
+            { name: "X-Işını Lensi", price: 2500, icon: "eye" },
+            { name: "Kuantum Batarya", price: 5000, icon: "bolt" }
+        ];
+
+        const actions = {
+            login() {
+                const val = document.getElementById('input-username').value;
+                if(!val) return;
+                state.user.name = val.toUpperCase();
+                document.getElementById('layer-login').classList.add('opacity-0', 'pointer-events-none');
+                document.getElementById('main-app').classList.replace('opacity-0', 'opacity-100');
+                this.updateUI();
+                this.renderAll();
+            },
+
+            showToast(title, msg, type = 'info') {
+                const toast = document.getElementById('toast');
+                document.getElementById('toast-title').innerText = title;
+                document.getElementById('toast-msg').innerText = msg;
+                toast.classList.remove('translate-y-20', 'opacity-0');
+                setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 3000);
+            },
+
+            updateUI() {
+                document.getElementById('user-name').innerText = state.user.name;
+                document.getElementById('prof-name').innerText = state.user.name;
+                document.getElementById('user-avatar').innerText = state.user.name[0];
+                document.getElementById('user-balance').innerText = state.user.balance.toLocaleString();
+                document.getElementById('stat-edu').innerText = state.user.edu.length;
+                document.getElementById('stat-test').innerText = state.user.tests;
+                document.getElementById('stat-op').innerText = state.user.ops;
+
+                const invGrid = document.getElementById('gem-grid');
+                invGrid.innerHTML = '';
+                state.user.inventory.forEach(item => {
+                    invGrid.innerHTML += `
+                        <div class="bg-indigo-600/20 border border-indigo-500/30 p-4 rounded-2xl text-center flex flex-col items-center">
+                            <i class="fas fa-${item.icon} text-indigo-400 mb-2"></i>
+                            <span class="text-[8px] font-black uppercase text-white">${item.name}</span>
+                        </div>
+                    `;
+                });
+            },
+
+            changeTab(tab) {
+                state.activeTab = tab;
+                document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
+                document.getElementById(`view-${tab}`).classList.remove('hidden');
+                document.querySelectorAll('.nav-link').forEach(n => n.classList.remove('active'));
+                document.getElementById(`nav-${tab}`).classList.add('active');
+                if(tab === 'op') this.renderModes();
+            },
+
+            renderAll() {
+                const eg = document.getElementById('edu-grid');
+                eg.innerHTML = '';
+                ACADEMY_DATA.forEach(edu => {
+                    const done = state.user.edu.includes(edu.id);
+                    eg.innerHTML += `
+                        <div class="card-container" onclick="actions.completeEdu(${edu.id}, this.querySelector('.card-inner'))">
+                            <div class="card-inner ${done ? 'flipped' : ''}">
+                                <div class="card-front glass">
+                                    <i class="fas fa-microchip text-indigo-500 mb-4 text-xl"></i>
+                                    <h4 class="text-[10px] font-black text-white uppercase">${edu.title}</h4>
+                                </div>
+                                <div class="card-back">
+                                    <p class="text-[10px] text-white font-bold italic px-2">${edu.content}</p>
+                                </div>
+                            </div>
+                        </div>`;
+                });
+
+                const tg = document.getElementById('test-grid');
+                tg.innerHTML = '';
+                TEST_DATA.forEach(test => {
+                    tg.innerHTML += `
+                        <div class="glass p-6 rounded-[2.5rem] flex flex-col justify-between hover:border-cyan-500/30 transition-all border border-white/5">
+                            <div class="text-center">
+                                <i class="fas fa-award text-cyan-500 text-2xl mb-4"></i>
+                                <h4 class="text-[11px] font-black text-white uppercase mb-2">${test.title}</h4>
+                                <span class="text-[8px] bg-cyan-500/10 text-cyan-500 px-3 py-1 rounded-full uppercase font-black">${test.level}</span>
+                            </div>
+                            <button onclick="actions.openTestModal(${test.id})" class="mt-6 w-full py-3 bg-slate-900 rounded-xl text-[10px] font-black text-white hover:bg-cyan-600 transition-all uppercase italic">KATIL (${test.reward} 🪙)</button>
+                        </div>`;
+                });
+
+                const sg = document.getElementById('shop-grid');
+                sg.innerHTML = '';
+                SHOP_ITEMS.forEach(item => {
+                    sg.innerHTML += `
+                        <div class="glass p-4 rounded-[2rem] text-center border border-white/5 hover:border-yellow-500/30 transition-all">
+                            <i class="fas fa-${item.icon} text-yellow-500 text-xl mb-3"></i>
+                            <div class="text-[9px] font-black text-white uppercase mb-4">${item.name}</div>
+                            <button onclick="actions.buyItem('${item.name}', ${item.price}, '${item.icon}')" class="w-full py-2 bg-yellow-600/10 border border-yellow-500/20 rounded-xl text-[9px] font-black text-yellow-500 uppercase hover:bg-yellow-500 hover:text-black transition-all">${item.price} 🪙</button>
+                        </div>`;
+                });
+            },
+
+            completeEdu(id, el) {
+                if(!state.user.edu.includes(id)) {
+                    state.user.edu.push(id);
+                    el.classList.add('flipped');
+                    this.updateUI();
+                }
+            },
+
+            openTestModal(id) {
+                state.activeTest = TEST_DATA.find(t => t.id === id);
+                document.getElementById('modal-test-title').innerText = state.activeTest.title;
+                document.getElementById('modal-test-question').innerText = state.activeTest.q;
+                const opts = document.getElementById('modal-options');
+                opts.innerHTML = '';
+                state.activeTest.a.forEach((opt, i) => {
+                    opts.innerHTML += `<button onclick="actions.submitTest(${i})" class="w-full p-4 bg-slate-900 border border-white/10 rounded-2xl text-[10px] font-black text-white hover:bg-cyan-600 transition-all uppercase italic">${opt}</button>`;
+                });
+                document.getElementById('test-modal').classList.remove('hidden');
+            },
+
+            closeTestModal() { document.getElementById('test-modal').classList.add('hidden'); },
+
+            submitTest(idx) {
+                if(idx === state.activeTest.correct) {
+                    state.user.balance += state.activeTest.reward;
+                    state.user.tests++;
+                    this.showToast("BAŞARILI", `${state.activeTest.reward} kredi hesaba aktarıldı.`, "success");
+                } else {
+                    this.showToast("BAŞARISIZ", "Yanlış cevap. Sisteme tekrar bağlanın.", "error");
+                }
+                this.closeTestModal();
+                this.updateUI();
+            },
+
+            buyItem(name, price, icon) {
+                if(state.user.balance >= price) {
+                    state.user.balance -= price;
+                    state.user.inventory.push({ name, icon });
+                    this.showToast("MARKET", `${name} envantere eklendi.`, "success");
+                    this.updateUI();
+                } else {
+                    this.showToast("YETERSİZ BAKİYE", "Daha fazla simülasyon tamamlayın.", "error");
+                }
+            },
+
+            renderModes() {
+                const mg = document.getElementById('op-mode-grid');
+                mg.innerHTML = '';
+                MODES.forEach(m => {
+                    mg.innerHTML += `
+                        <div onclick="actions.selectMode(${m.id})" class="op-mode-card glass p-6 rounded-[2.5rem] flex items-center gap-4 border border-white/5">
+                            <div class="w-12 h-12 bg-pink-600/10 rounded-2xl flex items-center justify-center text-pink-500 text-xl"><i class="fas fa-${m.icon}"></i></div>
+                            <div>
+                                <h4 class="text-[11px] font-black text-white uppercase italic">${m.t}</h4>
+                                <p class="text-[8px] text-slate-500 font-bold uppercase">${m.d}</p>
+                            </div>
+                        </div>`;
+                });
+            },
+
+            selectMode(id) {
+                state.activeMode = MODES.find(m => m.id === id);
+                document.getElementById('op-selection').classList.add('hidden');
+                document.getElementById('op-briefing').classList.remove('hidden');
+                
+                document.getElementById('brief-icon').innerHTML = `<i class="fas fa-${state.activeMode.icon}"></i>`;
+                document.getElementById('brief-title').innerText = state.activeMode.t;
+                document.getElementById('brief-desc').innerText = state.activeMode.d;
+                document.getElementById('brief-rule').innerText = state.activeMode.rule;
+                this.setDifficulty(1);
+            },
+
+            setDifficulty(d) {
+                state.difficulty = d;
+                document.querySelectorAll('.difficulty-btn').forEach(b => b.classList.remove('active'));
+                document.getElementById(`diff-${d}`).classList.add('active');
+                const reward = state.activeMode.baseReward * d;
+                document.getElementById('brief-reward').innerText = reward + " 🪙";
+                document.getElementById('op-reward-display').innerText = reward + " 🪙";
+            },
+
+            cancelOp() {
+                document.getElementById('op-briefing').classList.add('hidden');
+                document.getElementById('op-active').classList.add('hidden');
+                document.getElementById('op-selection').classList.remove('hidden');
+                document.getElementById('target-blip').classList.add('hidden');
+                state.currentTarget = null;
+            },
+
+            startOp() {
+                document.getElementById('op-briefing').classList.add('hidden');
+                document.getElementById('op-active').classList.remove('hidden');
+                document.getElementById('active-mod-name').innerText = state.activeMode.t;
+                document.getElementById('active-mod-diff').innerText = state.difficulty === 1 ? "Düşük" : state.difficulty === 2 ? "Orta" : "Yüksek";
+                
+                this.logTerminal("SİSTEM HAZIR. TARAMA BEKLENİYOR...");
+                document.getElementById('op-scan-overlay').classList.remove('hidden');
+                document.getElementById('btn-fire').disabled = true;
+                document.getElementById('btn-fire').classList.add('opacity-50', 'cursor-not-allowed');
+                document.getElementById('btn-fire').classList.remove('bg-pink-600', 'hover:bg-pink-500');
+            },
+
+            findTargetInMode() {
+                this.logTerminal("TARAMA BAŞLATILDI...");
+                document.getElementById('op-status-text').innerText = "SİNYAL ANALİZ EDİLİYOR...";
+                
+                setTimeout(() => {
+                    const r = state.activeMode.range;
+                    // Koordinat Oluşturma (Negatif bölgeler 3. modda gelir)
+                    let tx, ty;
+                    if(state.activeMode.id === 3) {
+                        tx = Math.floor(Math.random() * (r * 2 + 1)) - r;
+                        ty = Math.floor(Math.random() * (r * 2 + 1)) - r;
+                    } else {
+                        tx = Math.floor(Math.random() * (r + 1));
+                        ty = Math.floor(Math.random() * (r + 1));
+                    }
+                    
+                    state.currentTarget = { x: tx, y: ty };
+                    this.logTerminal(`SİNYAL YAKALANDI: ? , ?`);
+                    this.logTerminal(`MESAFE ANALİZİ: AKTİF`);
+                    
+                    document.getElementById('op-scan-overlay').classList.add('hidden');
+                    document.getElementById('btn-fire').disabled = false;
+                    document.getElementById('btn-fire').classList.remove('opacity-50', 'cursor-not-allowed', 'bg-slate-800');
+                    document.getElementById('btn-fire').classList.add('bg-pink-600', 'hover:bg-pink-500');
+                }, 1500);
+            },
+
+            fire() {
+                const ux = parseInt(document.getElementById('op-x').value) || 0;
+                const uy = parseInt(document.getElementById('op-y').value) || 0;
+                
+                if(!state.currentTarget) return;
+
+                const dx = state.currentTarget.x - ux;
+                const dy = state.currentTarget.y - uy;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+
+                this.logTerminal(`FÜZE FIRLATILDI: (${ux}, ${uy})`);
+
+                if(dist === 0) {
+                    this.logTerminal("!!! TAM İSABET !!!");
+                    this.showTargetOnRadar();
+                    this.successOp();
+                } else if(dist < 5) {
+                    this.logTerminal(`KRİTİK YAKINLIK! (Fark: ${dist.toFixed(1)})`);
+                } else {
+                    this.logTerminal(`HEDEF ISKALANDI. (Sapma: ${dist.toFixed(1)})`);
+                    // İpucu ver
+                    const hintX = ux < state.currentTarget.x ? "SAĞDA" : "SOLDA";
+                    const hintY = uy < state.currentTarget.y ? "YUKARIDA" : "AŞAĞIDA";
+                    this.logTerminal(`İPUCU: HEDEF ${hintX} VE ${hintY}`);
+                }
+            },
+
+            showTargetOnRadar() {
+                const blip = document.getElementById('target-blip');
+                const radar = document.querySelector('.radar-screen');
+                const rect = radar.getBoundingClientRect();
+                
+                // Koordinatları radar görseline oranla (Basit görselleştirme)
+                // Merkezin (0,0) olduğunu varsayarsak
+                const centerX = rect.width / 2;
+                const centerY = rect.height / 2;
+                const scale = rect.width / (state.activeMode.range * 2.5);
+
+                const left = centerX + (state.currentTarget.x * scale);
+                const top = centerY - (state.currentTarget.y * scale);
+
+                blip.style.left = left + 'px';
+                blip.style.top = top + 'px';
+                blip.classList.remove('hidden');
+            },
+
+            successOp() {
+                const reward = state.activeMode.baseReward * state.difficulty;
+                state.user.balance += reward;
+                state.user.ops++;
+                this.updateUI();
+                this.showToast("OPERASYON BAŞARILI", `${reward} Kredi kazanıldı.`, "success");
+                setTimeout(() => this.cancelOp(), 2000);
+            },
+
+            logTerminal(msg) {
+                const term = document.getElementById('op-terminal');
+                term.innerHTML += `<div>> ${msg}</div>`;
+                term.scrollTop = term.scrollHeight;
+            }
+        };
+
+        window.onload = () => {
+            // Animasyon başlangıcı için beklemeye gerek yok, Login ekranı hazır.
+        };
+    </script>
+</body>
+</html>
